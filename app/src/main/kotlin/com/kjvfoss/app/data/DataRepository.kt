@@ -29,6 +29,22 @@ data class BibleData(val books: List<String>, val chapters: List<BibleChapter>) 
   fun chaptersFor(book: String): List<BibleChapter> = chapters.filter { it.book == book }
   fun chapter(book: String, number: Int): BibleChapter? =
     chapters.firstOrNull { it.book == book && it.number == number }
+
+  fun versesForReference(reference: String): List<Verse>? {
+    val match = Regex("""^(.+?)\s+(\d+):(\d+)(?:\s*-\s*(\d+))?$""")
+      .matchEntire(reference.trim()) ?: return null
+    val book = books.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) }
+      ?: return null
+    val chapterNumber = match.groupValues[2].toIntOrNull() ?: return null
+    val firstVerse = match.groupValues[3].toIntOrNull() ?: return null
+    val lastVerse = match.groupValues[4].takeIf(String::isNotEmpty)?.toIntOrNull() ?: firstVerse
+    if (lastVerse < firstVerse) return null
+    val chapter = chapter(book, chapterNumber) ?: return null
+    if (chapter.verses.none { it.number == firstVerse } ||
+      chapter.verses.none { it.number == lastVerse }
+    ) return null
+    return chapter.verses.filter { it.number in firstVerse..lastVerse }
+  }
 }
 
 @Serializable

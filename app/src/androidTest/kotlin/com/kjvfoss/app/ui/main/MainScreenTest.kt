@@ -3,7 +3,10 @@ package com.kjvfoss.app.ui.main
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +42,25 @@ class MainScreenTest {
   fun insightTabIsRemoved() {
     waitForBibleLoaded()
     composeTestRule.onNodeWithText("Insight").assertDoesNotExist()
+  }
+
+  @Test
+  fun referenceSearchFiltersVersesAndCanBeCleared() {
+    waitForBibleLoaded()
+    composeTestRule.onNodeWithText("Book chapter:verse").performTextInput("Genesis 1:1")
+    composeTestRule.onNodeWithText(
+      "In the beginning God created the heaven and the earth.",
+    ).assertExists()
+    composeTestRule.onNodeWithText(
+      "And the earth was without form, and void; and darkness [was] upon the face of the deep. " +
+        "And the Spirit of God moved upon the face of the waters.",
+    ).assertDoesNotExist()
+
+    composeTestRule.onNodeWithContentDescription("Clear reference search").performClick()
+    composeTestRule.onNodeWithText(
+      "And the earth was without form, and void; and darkness [was] upon the face of the deep. " +
+        "And the Spirit of God moved upon the face of the waters.",
+    ).assertExists()
   }
 
   private fun waitForBibleLoaded() {

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,23 +47,28 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import com.kjvfoss.app.data.BibleChapter
 import com.kjvfoss.app.data.BibleData
 import com.kjvfoss.app.data.SavedData
@@ -224,12 +233,18 @@ private fun BibleHome(
   var selectedChapter by remember(bible) { mutableIntStateOf(initialChapter) }
   var selectedTab by rememberSaveable { mutableIntStateOf(0) }
   var fontSize by rememberSaveable { mutableStateOf(20f) }
+  var referenceQuery by rememberSaveable { mutableStateOf("") }
   var selectedVerse by remember { mutableStateOf<Verse?>(null) }
   LaunchedEffect(selectedBook, selectedChapter) {
     viewModel.saveLocation(selectedBook, selectedChapter)
   }
   val chapterList = bible.chaptersFor(selectedBook)
   val chapter = chapterList.firstOrNull { it.number == selectedChapter } ?: chapterList.first()
+  val referenceVerses = remember(bible, referenceQuery) {
+    referenceQuery.takeIf(String::isNotBlank)?.let(bible::versesForReference)
+  }
+  val readerChapter = referenceVerses?.firstOrNull()
+    ?.let { bible.chapter(it.book, it.chapter) } ?: chapter
   val tabLabels = listOf("Read", "Saved", "Notes")
   val tabIcons = listOf(
     Icons.AutoMirrored.Rounded.MenuBook,
@@ -242,7 +257,26 @@ private fun BibleHome(
     topBar = {
       TopAppBar(
         title = {
-          if (selectedTab == 2) {
+          if (selectedTab == 0) {
+            OutlinedTextField(
+              value = referenceQuery,
+              onValueChange = { referenceQuery = it },
+              modifier = Modifier.fillMaxWidth(),
+              singleLine = true,
+              textStyle = MaterialTheme.typography.bodyMedium,
+              placeholder = { Text("Book chapter:verse") },
+              leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = null)
+              },
+              trailingIcon = {
+                if (referenceQuery.isNotEmpty()) {
+                  IconButton(onClick = { referenceQuery = "" }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear reference search")
+                  }
+                }
+              },
+            )
+          } else if (selectedTab == 2) {
             Text("Notes")
           } else if (selectedTab == 1) {
             Text("Saved")
@@ -299,42 +333,69 @@ private fun BibleHome(
             onBookChange = {
               selectedBook = it
               selectedChapter = 1
+              referenceQuery = ""
             },
-            onChapterChange = { selectedChapter = it },
+            onChapterChange = {
+              selectedBook = readerChapter.book
+              selectedChapter = it
+              referenceQuery = ""
+            },
+            displayBook = readerChapter.book,
+            displayChapter = readerChapter,
           )
-          LazyColumn(Modifier.weight(1f)) {
-            items(chapter.verses, key = Verse::reference) { verse ->
-              val saved = savedData.verses.firstOrNull { it.reference == verse.reference }
-              VerseRow(verse, saved, fontSize) { selectedVerse = verse }
-            }
-            item(key = "chapter_navigation") {
-              val chapterIndex = bible.chapters.indexOf(chapter)
-              val previousChapter = bible.chapters.getOrNull(chapterIndex - 1)
-              val nextChapter = bible.chapters.getOrNull(chapterIndex + 1)
-              Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                if (previousChapter != null) {
-                  OutlinedButton(onClick = {
-                    selectedBook = previousChapter.book
-                    selectedChapter = previousChapter.number
-                  }) {
-                    Text("← ${previousChapter.reference}")
-                  }
-                } else {
-                  Spacer(Modifier.width(1.dp))
+          val displayedVerses = when {
+            referenceQuery.isBlank() -> chapter.verses
+            else -> referenceVerses.orEmpty()
+          }
+          val readerListState = rememberLazyListState()
+          Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = readerListState) {
+              if (referenceQuery.isNotBlank() && displayedVerses.isEmpty()) {
+                item(key = "no_reference_match") {
+                  Text(
+                    "No exact reference found.",
+                    modifier = Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
-                if (nextChapter != null) {
-                  OutlinedButton(onClick = {
-                    selectedBook = nextChapter.book
-                    selectedChapter = nextChapter.number
-                  }) {
-                    Text("${nextChapter.reference} →")
+              } else {
+                items(displayedVerses, key = Verse::reference) { verse ->
+                  val saved = savedData.verses.firstOrNull { it.reference == verse.reference }
+                  VerseRow(verse, saved, fontSize) { selectedVerse = verse }
+                }
+              }
+              if (referenceQuery.isBlank()) {
+                item(key = "chapter_navigation") {
+                  val chapterIndex = bible.chapters.indexOf(chapter)
+                  val previousChapter = bible.chapters.getOrNull(chapterIndex - 1)
+                  val nextChapter = bible.chapters.getOrNull(chapterIndex + 1)
+                  Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    if (previousChapter != null) {
+                      OutlinedButton(onClick = {
+                        selectedBook = previousChapter.book
+                        selectedChapter = previousChapter.number
+                      }) {
+                        Text("← ${previousChapter.reference}")
+                      }
+                    } else {
+                      Spacer(Modifier.width(1.dp))
+                    }
+                    if (nextChapter != null) {
+                      OutlinedButton(onClick = {
+                        selectedBook = nextChapter.book
+                        selectedChapter = nextChapter.number
+                      }) {
+                        Text("${nextChapter.reference} →")
+                      }
+                    }
                   }
                 }
               }
             }
+            ScrollPositionIndicator(readerListState)
           }
         }
         1 -> {
@@ -382,6 +443,8 @@ private fun ReaderControls(
   chapter: BibleChapter,
   onBookChange: (String) -> Unit,
   onChapterChange: (Int) -> Unit,
+  displayBook: String = book,
+  displayChapter: BibleChapter = chapter,
 ) {
   var booksExpanded by remember { mutableStateOf(false) }
   var chaptersExpanded by remember { mutableStateOf(false) }
@@ -391,7 +454,7 @@ private fun ReaderControls(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Box(Modifier.weight(1f)) {
-      TextButton(onClick = { booksExpanded = true }) { Text(book) }
+      TextButton(onClick = { booksExpanded = true }) { Text(displayBook) }
       DropdownMenu(expanded = booksExpanded, onDismissRequest = { booksExpanded = false }) {
         bible.books.forEach { option ->
           DropdownMenuItem(text = { Text(option) }, onClick = {
@@ -402,9 +465,9 @@ private fun ReaderControls(
       }
     }
     Box {
-      TextButton(onClick = { chaptersExpanded = true }) { Text("Chapter ${chapter.number} ▾") }
+      TextButton(onClick = { chaptersExpanded = true }) { Text("Chapter ${displayChapter.number} ▾") }
       DropdownMenu(expanded = chaptersExpanded, onDismissRequest = { chaptersExpanded = false }) {
-        bible.chaptersFor(book).forEach { option ->
+        bible.chaptersFor(displayBook).forEach { option ->
           DropdownMenuItem(text = { Text(option.number.toString()) }, onClick = {
             onChapterChange(option.number)
             chaptersExpanded = false
@@ -412,6 +475,55 @@ private fun ReaderControls(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun ScrollPositionIndicator(listState: LazyListState) {
+  var scrolling by remember { mutableStateOf(false) }
+  LaunchedEffect(listState) {
+    snapshotFlow { listState.isScrollInProgress }.collectLatest { isScrolling ->
+      if (isScrolling) {
+        scrolling = true
+      } else if (scrolling) {
+        delay(1_400)
+        scrolling = false
+      }
+    }
+  }
+  val canScroll by remember {
+    derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+  }
+  val progress by remember {
+    derivedStateOf {
+      val layout = listState.layoutInfo
+      val itemCount = layout.totalItemsCount
+      if (itemCount <= 1) {
+        0f
+      } else {
+        val firstItem = layout.visibleItemsInfo.firstOrNull()
+        ((listState.firstVisibleItemIndex +
+          (firstItem?.let { listState.firstVisibleItemScrollOffset.toFloat() / it.size } ?: 0f)) /
+          (itemCount - 1)).coerceIn(0f, 1f)
+      }
+    }
+  }
+  val alpha by animateFloatAsState(
+    targetValue = if (scrolling && canScroll) 1f else 0f,
+    animationSpec = tween(250),
+    label = "scroll indicator visibility",
+  )
+  Box(
+    Modifier.fillMaxWidth()
+      .height(2.dp)
+      .alpha(alpha)
+      .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+  ) {
+    Box(
+      Modifier.fillMaxWidth(progress)
+        .height(2.dp)
+        .background(MaterialTheme.colorScheme.primary),
+    )
   }
 }
 
