@@ -9,7 +9,7 @@ Its purpose is to offer a quiet reader and practical study tools while keeping p
 ## Features
 
 - Read chapters by book, adjust text size, and switch between light and dark themes. A scroll-position indicator appears only while scrolling.
-- Search exact Bible references and verse ranges (for example, `Genesis 1:1` or `John 1:1-5`) and clear the search to return to the chapter.
+- Search exact Bible references and verse ranges (for example, `Genesis 1:1` or `John 1:1-5`), browse live book and chapter previews while typing, and clear the search to return to the chapter.
 - Highlight or bookmark verses, copy verses or references, and browse saved passages.
 - Create, edit, filter, and delete study notes, optionally linked to a book and chapter.
 - The app remembers the last-read book and chapter. Bookmarks and highlights use DataStore, while notes are stored locally with Room.

@@ -40,4 +40,18 @@ class BibleDataTest {
     assertNull(bible.versesForReference("Genesis 1:5-2"))
     assertNull(bible.versesForReference("Genesis 2:1"))
   }
+
+  @Test
+  fun partialBookAndChapterQueriesOfferPreviews() {
+    val bookSuggestion = bible.referenceSuggestions("Joh").single()
+    assertEquals("John", bookSuggestion.title)
+
+    val chapterSuggestion = bible.referenceSuggestions("John ").first()
+    assertEquals("John 1", chapterSuggestion.title)
+    assertEquals("1. Verse 1", chapterSuggestion.preview)
+
+    val verseSuggestion = bible.referenceSuggestions("John 1:1").first()
+    assertEquals("John 1:1", verseSuggestion.title)
+    assertEquals("Verse 1", verseSuggestion.preview)
+  }
 }

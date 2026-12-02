@@ -45,7 +45,86 @@ data class BibleData(val books: List<String>, val chapters: List<BibleChapter>) 
     ) return null
     return chapter.verses.filter { it.number in firstVerse..lastVerse }
   }
+
+  fun referenceSuggestions(query: String): List<ReferenceSuggestion> {
+    val input = query.trim()
+    if (input.isEmpty()) return emptyList()
+
+    val verseMatch = Regex("""^(.+?)\s+(\d+):(\d*)$""").matchEntire(input)
+    if (verseMatch != null) {
+      val bookPrefix = verseMatch.groupValues[1]
+      val chapterNumber = verseMatch.groupValues[2].toIntOrNull() ?: return emptyList()
+      val versePrefix = verseMatch.groupValues[3]
+      return books
+        .filter { it.startsWith(bookPrefix, ignoreCase = true) }
+        .flatMap { book -> chapter(book, chapterNumber)?.verses.orEmpty() }
+        .filter { it.number.toString().startsWith(versePrefix) }
+        .sortedWith(
+          compareBy<Verse> { if (it.number.toString() == versePrefix) 0 else 1 }
+            .thenBy(Verse::number),
+        )
+        .take(5)
+        .map { verse ->
+          ReferenceSuggestion(
+            title = verse.reference,
+            preview = verse.text,
+            book = verse.book,
+            chapterNumber = verse.chapter,
+            verseNumber = verse.number,
+          )
+        }
+    }
+
+    val chapterMatch = Regex("""^(.+?)\s+(\d+)$""").matchEntire(input)
+    if (chapterMatch != null) {
+      val bookPrefix = chapterMatch.groupValues[1]
+      val chapterPrefix = chapterMatch.groupValues[2]
+      return books
+        .filter { it.startsWith(bookPrefix, ignoreCase = true) }
+        .flatMap { book ->
+          chaptersFor(book).filter { it.number.toString().startsWith(chapterPrefix) }
+        }
+        .sortedWith(
+          compareBy<BibleChapter> { if (it.number.toString() == chapterPrefix) 0 else 1 }
+            .thenBy(BibleChapter::number),
+        )
+        .take(5)
+        .map { chapter ->
+          ReferenceSuggestion(
+            title = chapter.reference,
+            preview = chapter.verses.firstOrNull()?.let { "${it.number}. ${it.text}" }.orEmpty(),
+            book = chapter.book,
+            chapterNumber = chapter.number,
+          )
+        }
+    }
+
+    val exactBook = books.firstOrNull { it.equals(input, ignoreCase = true) }
+    if (exactBook != null) {
+      return chaptersFor(exactBook).take(5).map { chapter ->
+        ReferenceSuggestion(
+          title = chapter.reference,
+          preview = chapter.verses.firstOrNull()?.let { "${it.number}. ${it.text}" }.orEmpty(),
+          book = exactBook,
+          chapterNumber = chapter.number,
+        )
+      }
+    }
+
+    return books
+      .filter { it.startsWith(input, ignoreCase = true) }
+      .take(5)
+      .map { book -> ReferenceSuggestion(book, "Choose a chapter", book) }
+  }
 }
+
+data class ReferenceSuggestion(
+  val title: String,
+  val preview: String,
+  val book: String,
+  val chapterNumber: Int? = null,
+  val verseNumber: Int? = null,
+)
 
 @Serializable
 data class SavedVerse(

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,6 +42,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,14 +68,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -234,7 +240,9 @@ private fun BibleHome(
   var selectedTab by rememberSaveable { mutableIntStateOf(0) }
   var fontSize by rememberSaveable { mutableStateOf(20f) }
   var referenceQuery by rememberSaveable { mutableStateOf("") }
+  var referenceSuggestionsExpanded by remember { mutableStateOf(false) }
   var selectedVerse by remember { mutableStateOf<Verse?>(null) }
+  val focusManager = LocalFocusManager.current
   LaunchedEffect(selectedBook, selectedChapter) {
     viewModel.saveLocation(selectedBook, selectedChapter)
   }
@@ -242,6 +250,9 @@ private fun BibleHome(
   val chapter = chapterList.firstOrNull { it.number == selectedChapter } ?: chapterList.first()
   val referenceVerses = remember(bible, referenceQuery) {
     referenceQuery.takeIf(String::isNotBlank)?.let(bible::versesForReference)
+  }
+  val suggestions = remember(bible, referenceQuery) {
+    bible.referenceSuggestions(referenceQuery)
   }
   val readerChapter = referenceVerses?.firstOrNull()
     ?.let { bible.chapter(it.book, it.chapter) } ?: chapter
@@ -258,24 +269,84 @@ private fun BibleHome(
       TopAppBar(
         title = {
           if (selectedTab == 0) {
-            OutlinedTextField(
-              value = referenceQuery,
-              onValueChange = { referenceQuery = it },
-              modifier = Modifier.fillMaxWidth(),
-              singleLine = true,
-              textStyle = MaterialTheme.typography.bodyMedium,
-              placeholder = { Text("Book chapter:verse") },
-              leadingIcon = {
-                Icon(Icons.Rounded.Search, contentDescription = null)
-              },
-              trailingIcon = {
-                if (referenceQuery.isNotEmpty()) {
-                  IconButton(onClick = { referenceQuery = "" }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Clear reference search")
+            Box {
+              OutlinedTextField(
+                value = referenceQuery,
+                onValueChange = {
+                  referenceQuery = it
+                  referenceSuggestionsExpanded = true
+                },
+                modifier = Modifier.fillMaxWidth().onFocusChanged {
+                  if (it.isFocused && referenceQuery.isNotBlank()) {
+                    referenceSuggestionsExpanded = true
                   }
+                },
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                  unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                placeholder = { Text("Book chapter:verse") },
+                leadingIcon = {
+                  Icon(Icons.Rounded.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                  if (referenceQuery.isNotEmpty()) {
+                    IconButton(onClick = {
+                      referenceQuery = ""
+                      referenceSuggestionsExpanded = false
+                    }) {
+                      Icon(Icons.Rounded.Close, contentDescription = "Clear reference search")
+                    }
+                  }
+                },
+              )
+              DropdownMenu(
+                expanded = referenceSuggestionsExpanded && suggestions.isNotEmpty(),
+                onDismissRequest = { referenceSuggestionsExpanded = false },
+                modifier = Modifier.heightIn(max = 360.dp),
+                properties = PopupProperties(focusable = false),
+              ) {
+                suggestions.forEach { suggestion ->
+                  DropdownMenuItem(
+                    text = {
+                      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(suggestion.title)
+                        Text(
+                          suggestion.preview,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 2,
+                        )
+                      }
+                    },
+                    onClick = {
+                      when {
+                        suggestion.verseNumber != null -> {
+                          referenceQuery =
+                            "${suggestion.book} ${suggestion.chapterNumber}:${suggestion.verseNumber}"
+                          referenceSuggestionsExpanded = false
+                          focusManager.clearFocus()
+                        }
+                        suggestion.chapterNumber != null -> {
+                          selectedBook = suggestion.book
+                          selectedChapter = suggestion.chapterNumber
+                          referenceQuery = ""
+                          referenceSuggestionsExpanded = false
+                          focusManager.clearFocus()
+                        }
+                        else -> {
+                          referenceQuery = "${suggestion.book} "
+                          referenceSuggestionsExpanded = true
+                        }
+                      }
+                    },
+                  )
                 }
-              },
-            )
+              }
+            }
           } else if (selectedTab == 2) {
             Text("Notes")
           } else if (selectedTab == 1) {
@@ -350,7 +421,9 @@ private fun BibleHome(
           val readerListState = rememberLazyListState()
           Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = readerListState) {
-              if (referenceQuery.isNotBlank() && displayedVerses.isEmpty()) {
+              if (referenceQuery.isNotBlank() && displayedVerses.isEmpty() &&
+                (!referenceSuggestionsExpanded || suggestions.isEmpty())
+              ) {
                 item(key = "no_reference_match") {
                   Text(
                     "No exact reference found.",

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import org.junit.Before
@@ -48,9 +49,9 @@ class MainScreenTest {
   fun referenceSearchFiltersVersesAndCanBeCleared() {
     waitForBibleLoaded()
     composeTestRule.onNodeWithText("Book chapter:verse").performTextInput("Genesis 1:1")
-    composeTestRule.onNodeWithText(
+    composeTestRule.onAllNodesWithText(
       "In the beginning God created the heaven and the earth.",
-    ).assertExists()
+    ).assertCountEquals(2)
     composeTestRule.onNodeWithText(
       "And the earth was without form, and void; and darkness [was] upon the face of the deep. " +
         "And the Spirit of God moved upon the face of the waters.",
@@ -61,6 +62,15 @@ class MainScreenTest {
       "And the earth was without form, and void; and darkness [was] upon the face of the deep. " +
         "And the Spirit of God moved upon the face of the waters.",
     ).assertExists()
+  }
+
+  @Test
+  fun partialBookSearchShowsChapterPreviews() {
+    waitForBibleLoaded()
+    composeTestRule.onNodeWithText("Book chapter:verse").performTextInput("Joh")
+    composeTestRule.onNodeWithText("John").performClick()
+    composeTestRule.onNodeWithText("John 1", substring = true).assertExists()
+    composeTestRule.onNodeWithText("In the beginning was the Word", substring = true).assertExists()
   }
 
   private fun waitForBibleLoaded() {
